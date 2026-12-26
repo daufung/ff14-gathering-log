@@ -11,6 +11,7 @@ export interface ProgressSnapshot {
 
 export interface HistoryEntry {
   snapshot: ProgressSnapshot;
+  fullState?: UserProgressState;
   label: string;
 }
 
@@ -24,6 +25,7 @@ export type ProgressHistoryAction =
   | {
       type: 'COMMIT';
       label: string;
+      mode?: 'progress' | 'full';
       updater: (prev: UserProgressState) => UserProgressState;
     }
   | {
@@ -35,6 +37,16 @@ export type ProgressHistoryAction =
 
 export function extractSnapshot(state: UserProgressState): ProgressSnapshot {
   return {
+    checkedIds: [...state.checkedIds],
+    ownedFolkloreIds: [...state.ownedFolkloreIds],
+    alarmNodeKeys: [...state.alarmNodeKeys],
+    sharedItemCredit: { ...(state.sharedItemCredit ?? {}) },
+  };
+}
+
+export function cloneProgressState(state: UserProgressState): UserProgressState {
+  return {
+    ...state,
     checkedIds: [...state.checkedIds],
     ownedFolkloreIds: [...state.ownedFolkloreIds],
     alarmNodeKeys: [...state.alarmNodeKeys],
@@ -90,6 +102,17 @@ export function snapshotsEqual(a: ProgressSnapshot, b: ProgressSnapshot): boolea
   );
 }
 
+export function fullStatesEqual(a: UserProgressState, b: UserProgressState): boolean {
+  return (
+    snapshotsEqual(extractSnapshot(a), extractSnapshot(b)) &&
+    a.soundEnabled === b.soundEnabled &&
+    (a.profileName ?? '') === (b.profileName ?? '') &&
+    (a.copyChannel ?? '/e') === (b.copyChannel ?? '/e') &&
+    (a.lastBackupAt ?? null) === (b.lastBackupAt ?? null) &&
+    Boolean(a.welcomeDismissed) === Boolean(b.welcomeDismissed)
+  );
+}
+
 export function createInitialHistoryState(initial: UserProgressState): ProgressHistoryState {
   return {
     present: initial,
@@ -110,14 +133,21 @@ export function progressHistoryReducer(
   switch (action.type) {
     case 'COMMIT': {
       const nextPresent = action.updater(state.present);
+      const isFull = action.mode === 'full';
       const prevSnap = extractSnapshot(state.present);
       const nextSnap = extractSnapshot(nextPresent);
-      if (snapshotsEqual(prevSnap, nextSnap)) {
+      const unchanged = isFull
+        ? fullStatesEqual(state.present, nextPresent)
+        : snapshotsEqual(prevSnap, nextSnap);
+      if (unchanged) {
         return nextPresent === state.present ? state : { ...state, present: nextPresent };
       }
+      const entry: HistoryEntry = isFull
+        ? { snapshot: prevSnap, fullState: cloneProgressState(state.present), label: action.label }
+        : { snapshot: prevSnap, label: action.label };
       return {
         present: nextPresent,
-        past: pushCapped(state.past, { snapshot: prevSnap, label: action.label }),
+        past: pushCapped(state.past, entry),
         future: [],
       };
     }
@@ -132,10 +162,16 @@ export function progressHistoryReducer(
       const entry = state.past[state.past.length - 1];
       const nextPast = state.past.slice(0, -1);
       const currentSnap = extractSnapshot(state.present);
+      const nextPresent = entry.fullState
+        ? { ...cloneProgressState(entry.fullState), updatedAt: new Date().toISOString() }
+        : applySnapshot(state.present, entry.snapshot);
+      const futureEntry: HistoryEntry = entry.fullState
+        ? { snapshot: currentSnap, fullState: cloneProgressState(state.present), label: entry.label }
+        : { snapshot: currentSnap, label: entry.label };
       return {
-        present: applySnapshot(state.present, entry.snapshot),
+        present: nextPresent,
         past: nextPast,
-        future: pushCapped(state.future, { snapshot: currentSnap, label: entry.label }),
+        future: pushCapped(state.future, futureEntry),
       };
     }
 
@@ -144,9 +180,15 @@ export function progressHistoryReducer(
       const entry = state.future[state.future.length - 1];
       const nextFuture = state.future.slice(0, -1);
       const currentSnap = extractSnapshot(state.present);
+      const nextPresent = entry.fullState
+        ? { ...cloneProgressState(entry.fullState), updatedAt: new Date().toISOString() }
+        : applySnapshot(state.present, entry.snapshot);
+      const pastEntry: HistoryEntry = entry.fullState
+        ? { snapshot: currentSnap, fullState: cloneProgressState(state.present), label: entry.label }
+        : { snapshot: currentSnap, label: entry.label };
       return {
-        present: applySnapshot(state.present, entry.snapshot),
-        past: pushCapped(state.past, { snapshot: currentSnap, label: entry.label }),
+        present: nextPresent,
+        past: pushCapped(state.past, pastEntry),
         future: nextFuture,
       };
     }

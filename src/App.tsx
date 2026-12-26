@@ -19,9 +19,8 @@ import { getEorzeaTime, getNodeWindowState } from './utils/eorzeaTime';
 import { createEmptyState, loadProgress, saveProgress } from './utils/storage';
 import {
   createInitialHistoryState,
-  extractSnapshot,
+  fullStatesEqual,
   progressHistoryReducer,
-  snapshotsEqual,
 } from './utils/progressHistory';
 import { decodeShareCode } from './utils/shareCodec';
 import { getRegionForSpot } from './data/fishingRegions';
@@ -537,6 +536,8 @@ export default function App() {
 
   const handleSetSharedItemCredit = useCallback(
     (id: number, job: 'MIN' | 'BTN') => {
+      const cur = historyRef.current.present;
+      if (cur.checkedIds.includes(id) && cur.sharedItemCredit?.[String(id)] === job) return;
       const item = itemById.get(id);
       const jobLabel = job === 'MIN' ? '採掘師' : '園藝師';
       const label = `設定「${item?.nameTw ?? id}」歸屬為${jobLabel}`;
@@ -1079,13 +1080,11 @@ export default function App() {
         state={progress}
         onClose={() => setBackupOpen(false)}
         onImport={(next) => {
-          const changed = !snapshotsEqual(
-            extractSnapshot(historyRef.current.present),
-            extractSnapshot(next)
-          );
+          const changed = !fullStatesEqual(historyRef.current.present, next);
           dispatchHistory({
             type: 'COMMIT',
             label: '匯入進度備份',
+            mode: 'full',
             updater: () => next,
           });
           showToast(
@@ -1104,19 +1103,17 @@ export default function App() {
         }
         onReset={() => {
           const empty = createEmptyState();
-          const hadProgress = !snapshotsEqual(
-            extractSnapshot(historyRef.current.present),
-            extractSnapshot(empty)
-          );
+          const changed = !fullStatesEqual(historyRef.current.present, empty);
           dispatchHistory({
             type: 'COMMIT',
             label: '重置全部進度',
+            mode: 'full',
             updater: () => empty,
           });
           showToast(
             '已重置全部進度',
             'info',
-            hadProgress
+            changed
               ? { action: { label: '復原', onClick: () => undoRef.current() }, durationMs: 6000 }
               : undefined
           );
