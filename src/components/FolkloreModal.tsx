@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { BookOpen, Fish, Leaf, Pickaxe, X } from 'lucide-react';
+import { BookOpen, Fish, Leaf, Pickaxe, Undo2, X } from 'lucide-react';
 import type { FolkloreBookRecord, GatheringJob } from '../types';
 
 interface FolkloreModalProps {
@@ -7,6 +7,9 @@ interface FolkloreModalProps {
   books: FolkloreBookRecord[];
   ownedFolkloreIds: Set<number>;
   checkedSet: Set<number>;
+  canUndo: boolean;
+  nextUndoLabel: string | null;
+  onUndo: () => void;
   onClose: () => void;
   onToggleBook: (bookId: number) => void;
   onSetJobBooks: (job: GatheringJob, owned: boolean) => void;
@@ -17,6 +20,9 @@ export function FolkloreModal({
   books,
   ownedFolkloreIds,
   checkedSet,
+  canUndo,
+  nextUndoLabel,
+  onUndo,
   onClose,
   onToggleBook,
   onSetJobBooks,
@@ -83,9 +89,23 @@ export function FolkloreModal({
             <BookOpen className="h-5 w-5" style={{ color: 'var(--accent-gold)' }} />
             傳承錄擁有清單（{ownedFolkloreIds.size} / {books.length}）
           </h1>
-          <button type="button" className="btn-surface px-2" onClick={() => dialogRef.current?.close()} aria-label="關閉">
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {canUndo && (
+              <button
+                type="button"
+                className="btn-surface px-2.5 text-xs"
+                onClick={onUndo}
+                aria-label={nextUndoLabel ? `復原：${nextUndoLabel}` : '復原'}
+                title={nextUndoLabel ? `復原：${nextUndoLabel}` : '復原'}
+              >
+                <Undo2 className="h-3.5 w-3.5" style={{ color: 'var(--accent-gold)' }} aria-hidden="true" />
+                <span>復原</span>
+              </button>
+            )}
+            <button type="button" className="btn-surface px-2" onClick={() => dialogRef.current?.close()} aria-label="關閉">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">

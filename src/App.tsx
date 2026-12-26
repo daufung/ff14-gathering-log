@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { BookOpenCheck, Clock, HelpCircle, Map as MapIcon, Sparkles, Users, X } from 'lucide-react';
 import rawData from './data/gathering-data.json';
 import rawFishingData from './data/fishing-data.json';
@@ -14,10 +14,15 @@ import type {
   GatheringJob,
   MapModalRequest,
   MapsDataset,
-  UserProgressState,
 } from './types';
 import { getEorzeaTime, getNodeWindowState } from './utils/eorzeaTime';
 import { createEmptyState, loadProgress, saveProgress } from './utils/storage';
+import {
+  createInitialHistoryState,
+  extractSnapshot,
+  progressHistoryReducer,
+  snapshotsEqual,
+} from './utils/progressHistory';
 import { decodeShareCode } from './utils/shareCodec';
 import { getRegionForSpot } from './data/fishingRegions';
 import { playAlarmChime } from './utils/audio';
@@ -32,7 +37,7 @@ import { BackupModal } from './components/BackupModal';
 import { FriendCompareModal } from './components/FriendCompareModal';
 import { HelpModal } from './components/HelpModal';
 import { GameMapModal } from './components/GameMapModal';
-import { Toast } from './components/Toast';
+import { Toast, type ToastAction, type ToastState } from './components/Toast';
 
 const dataset = rawData as unknown as GatheringDataset;
 const fishingDataset = rawFishingData as unknown as FishingDataset;
@@ -53,7 +58,17 @@ const TABS: Array<{ id: ActiveTab; label: string; icon: React.ReactNode }> = [
 ];
 
 export default function App() {
-  const [progress, setProgress] = useState<UserProgressState>(() => loadProgress());
+  const [history, dispatchHistory] = useReducer(
+    progressHistoryReducer,
+    undefined,
+    () => createInitialHistoryState(loadProgress())
+  );
+  const progress = history.present;
+  const canUndo = history.past.length > 0;
+  const canRedo = history.future.length > 0;
+  const nextUndoEntry = canUndo ? history.past[history.past.length - 1] : null;
+  const nextRedoEntry = canRedo ? history.future[history.future.length - 1] : null;
+
   const [activeTab, setActiveTab] = useState<ActiveTab>('notebook');
   const [notebookSubType, setNotebookSubType] = useState<number>(0);
   const [filters, setFilters] = useState<FilterState>({
@@ -74,10 +89,17 @@ export default function App() {
   const [mapModalReq, setMapModalReq] = useState<MapModalRequest | null>(null);
   const [friend, setFriend] = useState<FriendProgress | null>(null);
   const [coopBothUncheckedOnly, setCoopBothUncheckedOnly] = useState(false);
-  const [toast, setToast] = useState<{ message: string; kind: 'success' | 'info' } | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const toastTimerRef = useRef<number | null>(null);
+  const toastIdRef = useRef(0);
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const isModalOpen = folkloreOpen || backupOpen || friendOpen || helpOpen || mapModalReq !== null;
+  const isModalOpenRef = useRef(isModalOpen);
+  isModalOpenRef.current = isModalOpen;
+  const undoRef = useRef<() => void>(() => {});
+  const redoRef = useRef<() => void>(() => {});
   const firedAlarmKeysRef = useRef<Set<string>>(new Set());
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -92,10 +114,86 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  const showToast = useCallback((message: string, kind: 'success' | 'info' = 'success') => {
-    setToast({ message, kind });
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+  const showToast = useCallback(
+    (
+      message: string,
+      kind: 'success' | 'info' = 'success',
+      options?: { action?: ToastAction; durationMs?: number }
+    ) => {
+      toastIdRef.current += 1;
+      setToast({
+        id: toastIdRef.current,
+        message,
+        kind,
+        action: options?.action,
+        durationMs: options?.durationMs,
+      });
+    },
+    []
+  );
+
+  const dismissToast = useCallback(() => setToast(null), []);
+
+  const handleUndo = useCallback(() => {
+    const entry = historyRef.current.past[historyRef.current.past.length - 1];
+    if (!entry) return;
+    dispatchHistory({ type: 'UNDO' });
+    if (!isModalOpenRef.current) {
+      showToast(`已復原：${entry.label}`, 'info', {
+        action: { label: '重做', onClick: () => redoRef.current() },
+        durationMs: 5000,
+      });
+    }
+  }, [showToast]);
+
+  const handleRedo = useCallback(() => {
+    const entry = historyRef.current.future[historyRef.current.future.length - 1];
+    if (!entry) return;
+    dispatchHistory({ type: 'REDO' });
+    if (!isModalOpenRef.current) {
+      showToast(`已重做：${entry.label}`, 'info', {
+        action: { label: '復原', onClick: () => undoRef.current() },
+        durationMs: 5000,
+      });
+    }
+  }, [showToast]);
+
+  undoRef.current = handleUndo;
+  redoRef.current = handleRedo;
+
+  // Global keyboard shortcuts: Ctrl/Cmd+Z (Undo), Ctrl/Cmd+Shift+Z or Ctrl+Y (Redo)
+  useEffect(() => {
+    const isTextEditableTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      if (target.isContentEditable) return true;
+      if (target instanceof HTMLTextAreaElement) return true;
+      if (target instanceof HTMLInputElement) {
+        const nonTextTypes = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file']);
+        return !nonTextTypes.has(target.type);
+      }
+      return false;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.altKey) return;
+      if (isTextEditableTarget(e.target)) return;
+      const hasPrimaryMod = (e.ctrlKey || e.metaKey) && e.ctrlKey !== e.metaKey;
+      if (!hasPrimaryMod) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        if (historyRef.current.past.length === 0) return;
+        e.preventDefault();
+        undoRef.current();
+      } else if ((key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey && !e.metaKey && !e.shiftKey)) {
+        if (historyRef.current.future.length === 0) return;
+        e.preventDefault();
+        redoRef.current();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   // Load friend share code from URL hash (#share=...) on mount and hash changes
@@ -121,6 +219,7 @@ export default function App() {
   const itemById = useMemo(() => new Map(dataset.items.map((it) => [it.id, it])), []);
   const fishById = useMemo(() => new Map(fishingDataset.fishes.map((f) => [f.id, f])), []);
   const spotById = useMemo(() => new Map(fishingDataset.spots.map((s) => [s.id, s])), []);
+  const folkloreBookById = useMemo(() => new Map(allFolkloreBooks.map((b) => [b.id, b])), []);
   const sharedCountableItems = useMemo(
     () => dataset.items.filter((it) => it.isShared && it.countsForAchievement),
     []
@@ -348,55 +447,90 @@ export default function App() {
   const handleToggleItem = useCallback(
     (id: number, sourceJob?: 'MIN' | 'BTN') => {
       const item = itemById.get(id);
-      setProgress((prev) => {
-        const set = new Set(prev.checkedIds);
-        const nextCredit = { ...(prev.sharedItemCredit ?? {}) };
-        if (set.has(id)) {
-          set.delete(id);
-          delete nextCredit[String(id)];
-        } else {
-          set.add(id);
-          if (item?.isShared && item.countsForAchievement && sourceJob) {
-            nextCredit[String(id)] = sourceJob;
+      const name = item?.nameTw ?? fishById.get(id)?.nameTw ?? String(id);
+      const wasChecked = historyRef.current.present.checkedIds.includes(id);
+      const label = wasChecked ? `取消勾選「${name}」` : `勾選「${name}」`;
+      dispatchHistory({
+        type: 'COMMIT',
+        label,
+        updater: (prev) => {
+          const set = new Set(prev.checkedIds);
+          const nextCredit = { ...(prev.sharedItemCredit ?? {}) };
+          if (set.has(id)) {
+            set.delete(id);
+            delete nextCredit[String(id)];
+          } else {
+            set.add(id);
+            if (item?.isShared && item.countsForAchievement && sourceJob) {
+              nextCredit[String(id)] = sourceJob;
+            }
           }
-        }
-        return {
-          ...prev,
-          checkedIds: [...set],
-          sharedItemCredit: nextCredit,
-          updatedAt: new Date().toISOString(),
-        };
+          return {
+            ...prev,
+            checkedIds: [...set],
+            sharedItemCredit: nextCredit,
+            updatedAt: new Date().toISOString(),
+          };
+        },
       });
     },
-    [itemById]
+    [itemById, fishById]
   );
 
   const handleBulkSetItems = useCallback(
     (ids: number[], checked: boolean, sourceJob?: 'MIN' | 'BTN') => {
       if (ids.length === 0) return;
-      setProgress((prev) => {
-        const set = new Set(prev.checkedIds);
-        const nextCredit = { ...(prev.sharedItemCredit ?? {}) };
-        for (const id of ids) {
-          if (checked) {
-            set.add(id);
-            const item = itemById.get(id);
-            if (item?.isShared && item.countsForAchievement && sourceJob && !nextCredit[String(id)]) {
-              nextCredit[String(id)] = sourceJob;
-            }
-          } else {
-            set.delete(id);
-            delete nextCredit[String(id)];
+      const cur = historyRef.current.present;
+      const curSet = new Set(cur.checkedIds);
+      const curCredit = cur.sharedItemCredit ?? {};
+      let changedCount = 0;
+      let creditChanged = false;
+      for (const id of ids) {
+        if (checked) {
+          if (!curSet.has(id)) changedCount++;
+          const item = itemById.get(id);
+          if (item?.isShared && item.countsForAchievement && sourceJob && !curCredit[String(id)]) {
+            creditChanged = true;
           }
+        } else if (curSet.has(id)) {
+          changedCount++;
         }
-        return {
-          ...prev,
-          checkedIds: [...set],
-          sharedItemCredit: nextCredit,
-          updatedAt: new Date().toISOString(),
-        };
+      }
+      if (changedCount === 0 && !creditChanged) return;
+
+      const countLabel = changedCount || ids.length;
+      const label = checked ? `批量標記 ${countLabel} 項` : `取消勾選 ${countLabel} 項`;
+      dispatchHistory({
+        type: 'COMMIT',
+        label,
+        updater: (prev) => {
+          const set = new Set(prev.checkedIds);
+          const nextCredit = { ...(prev.sharedItemCredit ?? {}) };
+          for (const id of ids) {
+            if (checked) {
+              set.add(id);
+              const item = itemById.get(id);
+              if (item?.isShared && item.countsForAchievement && sourceJob && !nextCredit[String(id)]) {
+                nextCredit[String(id)] = sourceJob;
+              }
+            } else {
+              set.delete(id);
+              delete nextCredit[String(id)];
+            }
+          }
+          return {
+            ...prev,
+            checkedIds: [...set],
+            sharedItemCredit: nextCredit,
+            updatedAt: new Date().toISOString(),
+          };
+        },
       });
-      showToast(checked ? `已批量標記 ${ids.length} 項為已採集` : `已取消 ${ids.length} 項勾選`);
+      showToast(
+        checked ? `已批量標記 ${countLabel} 項為已採集` : `已取消 ${countLabel} 項勾選`,
+        'success',
+        { action: { label: '復原', onClick: () => undoRef.current() }, durationMs: 6000 }
+      );
     },
     [itemById, showToast]
   );
@@ -404,57 +538,98 @@ export default function App() {
   const handleSetSharedItemCredit = useCallback(
     (id: number, job: 'MIN' | 'BTN') => {
       const item = itemById.get(id);
-      setProgress((prev) => {
-        const set = new Set(prev.checkedIds);
-        set.add(id);
-        return {
-          ...prev,
-          checkedIds: [...set],
-          sharedItemCredit: {
-            ...(prev.sharedItemCredit ?? {}),
-            [String(id)]: job,
-          },
-          updatedAt: new Date().toISOString(),
-        };
+      const jobLabel = job === 'MIN' ? '採掘師' : '園藝師';
+      const label = `設定「${item?.nameTw ?? id}」歸屬為${jobLabel}`;
+      dispatchHistory({
+        type: 'COMMIT',
+        label,
+        updater: (prev) => {
+          const set = new Set(prev.checkedIds);
+          set.add(id);
+          return {
+            ...prev,
+            checkedIds: [...set],
+            sharedItemCredit: {
+              ...(prev.sharedItemCredit ?? {}),
+              [String(id)]: job,
+            },
+            updatedAt: new Date().toISOString(),
+          };
+        },
       });
-      showToast(`已將「${item?.nameTw ?? id}」成就歸屬設為${job === 'MIN' ? '採掘師' : '園藝師'}`, 'info');
+      showToast(`已將「${item?.nameTw ?? id}」成就歸屬設為${jobLabel}`, 'info', {
+        action: { label: '復原', onClick: () => undoRef.current() },
+        durationMs: 6000,
+      });
     },
     [itemById, showToast]
   );
 
-  const handleToggleFolkloreBook = useCallback((bookId: number) => {
-    setProgress((prev) => {
-      const set = new Set(prev.ownedFolkloreIds);
-      if (set.has(bookId)) set.delete(bookId);
-      else set.add(bookId);
-      return { ...prev, ownedFolkloreIds: [...set], updatedAt: new Date().toISOString() };
-    });
-  }, []);
+  const handleToggleFolkloreBook = useCallback(
+    (bookId: number) => {
+      const book = folkloreBookById.get(bookId);
+      const wasOwned = historyRef.current.present.ownedFolkloreIds.includes(bookId);
+      const label = wasOwned
+        ? `取消傳承錄「${book?.nameTw ?? bookId}」`
+        : `勾選傳承錄「${book?.nameTw ?? bookId}」`;
+      dispatchHistory({
+        type: 'COMMIT',
+        label,
+        updater: (prev) => {
+          const set = new Set(prev.ownedFolkloreIds);
+          if (set.has(bookId)) set.delete(bookId);
+          else set.add(bookId);
+          return { ...prev, ownedFolkloreIds: [...set], updatedAt: new Date().toISOString() };
+        },
+      });
+    },
+    [folkloreBookById]
+  );
 
   const handleSetJobFolkloreBooks = useCallback((job: GatheringJob, owned: boolean) => {
     const jobBookIds = allFolkloreBooks.filter((b) => b.job === job).map((b) => b.id);
-    setProgress((prev) => {
-      const set = new Set(prev.ownedFolkloreIds);
-      for (const id of jobBookIds) {
-        if (owned) set.add(id);
-        else set.delete(id);
-      }
-      return { ...prev, ownedFolkloreIds: [...set], updatedAt: new Date().toISOString() };
+    const jobLabel = job === 'MIN' ? '採掘師' : job === 'BTN' ? '園藝師' : '漁師';
+    const label = `批量${owned ? '勾選' : '取消'}${jobLabel}傳承錄`;
+    dispatchHistory({
+      type: 'COMMIT',
+      label,
+      updater: (prev) => {
+        const set = new Set(prev.ownedFolkloreIds);
+        for (const id of jobBookIds) {
+          if (owned) set.add(id);
+          else set.delete(id);
+        }
+        return { ...prev, ownedFolkloreIds: [...set], updatedAt: new Date().toISOString() };
+      },
     });
   }, []);
 
   const handleToggleAlarm = useCallback(
     (nodeKey: string) => {
-      setProgress((prev) => {
-        const set = new Set(prev.alarmNodeKeys);
-        const adding = !set.has(nodeKey);
-        if (adding) set.add(nodeKey);
-        else set.delete(nodeKey);
-        if (adding && prev.soundEnabled) playAlarmChime('soon');
-        return { ...prev, alarmNodeKeys: [...set], updatedAt: new Date().toISOString() };
+      const cur = historyRef.current.present;
+      const wasAlarmed = cur.alarmNodeKeys.includes(nodeKey);
+      let targetName: string | undefined;
+      if (nodeKey.startsWith('fish:')) {
+        targetName = fishById.get(Number(nodeKey.split(':')[1]))?.nameTw;
+      } else {
+        targetName = itemById.get(Number(nodeKey.split(':')[0]))?.nameTw;
+      }
+      const label = `${wasAlarmed ? '關閉' : '開啟'}${targetName ? `「${targetName}」` : ''}鬧鐘`;
+      if (!wasAlarmed && cur.soundEnabled) {
+        playAlarmChime('soon');
+      }
+      dispatchHistory({
+        type: 'COMMIT',
+        label,
+        updater: (prev) => {
+          const set = new Set(prev.alarmNodeKeys);
+          if (set.has(nodeKey)) set.delete(nodeKey);
+          else set.add(nodeKey);
+          return { ...prev, alarmNodeKeys: [...set], updatedAt: new Date().toISOString() };
+        },
       });
     },
-    []
+    [fishById, itemById]
   );
 
   const handleCopyText = useCallback(
@@ -556,11 +731,24 @@ export default function App() {
         friendLoadedName={friend?.name ?? null}
         needsBackupReminder={needsBackupReminder}
         focusedJob={focusedJobForHeader}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        undoCount={history.past.length}
+        nextUndoLabel={nextUndoEntry?.label ?? null}
+        nextRedoLabel={nextRedoEntry?.label ?? null}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
         onToggleSound={() =>
-          setProgress((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+          dispatchHistory({
+            type: 'UPDATE_SILENT',
+            updater: (prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }),
+          })
         }
         onChangeCopyChannel={(ch) => {
-          setProgress((prev) => ({ ...prev, copyChannel: ch }));
+          dispatchHistory({
+            type: 'UPDATE_SILENT',
+            updater: (prev) => ({ ...prev, copyChannel: ch }),
+          });
           showToast(`複製巨集頻道已切換為 ${ch}`, 'info');
         }}
         onOpenFolklore={() => setFolkloreOpen(true)}
@@ -597,7 +785,12 @@ export default function App() {
                 aria-label="關閉提示"
                 className="cursor-pointer rounded p-1 hover:bg-[var(--bg-hover)]"
                 style={{ color: 'var(--text-muted)' }}
-                onClick={() => setProgress((prev) => ({ ...prev, welcomeDismissed: true }))}
+                onClick={() =>
+                  dispatchHistory({
+                    type: 'UPDATE_SILENT',
+                    updater: (prev) => ({ ...prev, welcomeDismissed: true }),
+                  })
+                }
               >
                 <X className="h-4 w-4" />
               </button>
@@ -873,6 +1066,9 @@ export default function App() {
         books={allFolkloreBooks}
         ownedFolkloreIds={ownedFolkloreSet}
         checkedSet={checkedSet}
+        canUndo={canUndo}
+        nextUndoLabel={nextUndoEntry?.label ?? null}
+        onUndo={handleUndo}
         onClose={() => setFolkloreOpen(false)}
         onToggleBook={handleToggleFolkloreBook}
         onSetJobBooks={handleSetJobFolkloreBooks}
@@ -883,15 +1079,47 @@ export default function App() {
         state={progress}
         onClose={() => setBackupOpen(false)}
         onImport={(next) => {
-          setProgress(next);
-          showToast(`成功匯入 ${next.checkedIds.length} 項進度與 ${next.ownedFolkloreIds.length} 本傳承錄`);
+          const changed = !snapshotsEqual(
+            extractSnapshot(historyRef.current.present),
+            extractSnapshot(next)
+          );
+          dispatchHistory({
+            type: 'COMMIT',
+            label: '匯入進度備份',
+            updater: () => next,
+          });
+          showToast(
+            `成功匯入 ${next.checkedIds.length} 項進度與 ${next.ownedFolkloreIds.length} 本傳承錄`,
+            'success',
+            changed
+              ? { action: { label: '復原', onClick: () => undoRef.current() }, durationMs: 6000 }
+              : undefined
+          );
         }}
         onMarkBackedUp={() =>
-          setProgress((prev) => ({ ...prev, lastBackupAt: new Date().toISOString() }))
+          dispatchHistory({
+            type: 'UPDATE_SILENT',
+            updater: (prev) => ({ ...prev, lastBackupAt: new Date().toISOString() }),
+          })
         }
         onReset={() => {
-          setProgress(createEmptyState());
-          showToast('已重置全部進度', 'info');
+          const empty = createEmptyState();
+          const hadProgress = !snapshotsEqual(
+            extractSnapshot(historyRef.current.present),
+            extractSnapshot(empty)
+          );
+          dispatchHistory({
+            type: 'COMMIT',
+            label: '重置全部進度',
+            updater: () => empty,
+          });
+          showToast(
+            '已重置全部進度',
+            'info',
+            hadProgress
+              ? { action: { label: '復原', onClick: () => undoRef.current() }, durationMs: 6000 }
+              : undefined
+          );
         }}
         onCopyText={handleCopyText}
       />
@@ -909,7 +1137,10 @@ export default function App() {
         coopBothUncheckedOnly={coopBothUncheckedOnly}
         onClose={() => setFriendOpen(false)}
         onChangeProfileName={(name) =>
-          setProgress((prev) => ({ ...prev, profileName: name }))
+          dispatchHistory({
+            type: 'UPDATE_SILENT',
+            updater: (prev) => ({ ...prev, profileName: name }),
+          })
         }
         onLoadFriend={(nextFriend) => {
           setFriend(nextFriend);
@@ -931,7 +1162,7 @@ export default function App() {
         onCopyText={handleCopyText}
       />
 
-      <Toast message={toast?.message ?? null} kind={toast?.kind} />
+      <Toast toast={toast} onDismiss={dismissToast} />
     </div>
   );
 }

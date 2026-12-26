@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { BookOpenCheck, Copy, Download, HelpCircle, Users, X } from 'lucide-react';
+import { BookOpenCheck, Copy, Download, HelpCircle, Undo2, Users, X } from 'lucide-react';
 
 interface HelpModalProps {
   open: boolean;
@@ -86,6 +86,11 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
             icon={<Download className="h-4 w-4" style={{ color: 'var(--accent-amber)' }} />}
             title="4. 記得定期匯出 .json 備份"
             body="若清除瀏覽器快取、開啟無痕模式或更換電腦／手機，本機進度會無法保留。超過 7 天未備份時，「備份 / 匯入」按鈕會顯示小黃點提醒你下載備份檔。"
+          />
+          <TipCard
+            icon={<Undo2 className="h-4 w-4" style={{ color: 'var(--accent-gold)' }} />}
+            title="5. 復原 / 重做（Ctrl+Z / ⌘Z）"
+            body="不小心誤勾、誤按整頁全選、匯入錯檔或重置全部進度？可隨時點擊頂部「復原 / 重做」按鈕、通知列快捷鍵，或按 Ctrl+Z（Mac 為 ⌘Z）復原、Ctrl+Shift+Z / Ctrl+Y（Mac 為 ⌘⇧Z）重做，最多保留 50 步操作紀錄。"
           />
         </div>
 

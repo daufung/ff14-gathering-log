@@ -1,4 +1,4 @@
-import { BookOpen, Clock, Download, Fish, HelpCircle, Leaf, Pickaxe, Users, Volume2, VolumeX, CheckCircle2 } from 'lucide-react';
+import { BookOpen, Clock, Download, Fish, HelpCircle, Leaf, Pickaxe, Redo2, Undo2, Users, Volume2, VolumeX, CheckCircle2 } from 'lucide-react';
 import type { CopyChannel, GatheringJob, JobTargetMeta } from '../types';
 import type { EorzeaTime } from '../utils/eorzeaTime';
 
@@ -19,6 +19,13 @@ interface HeaderDashboardProps {
   friendLoadedName: string | null;
   needsBackupReminder: boolean;
   focusedJob: 'ALL' | GatheringJob;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoCount: number;
+  nextUndoLabel: string | null;
+  nextRedoLabel: string | null;
+  onUndo: () => void;
+  onRedo: () => void;
   onToggleSound: () => void;
   onChangeCopyChannel: (ch: CopyChannel) => void;
   onOpenFolklore: () => void;
@@ -27,6 +34,11 @@ interface HeaderDashboardProps {
   onOpenBackup: () => void;
   onSelectJobCard: (job: GatheringJob) => void;
 }
+
+const isMacPlatform =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+const UNDO_SHORTCUT = isMacPlatform ? '⌘Z' : 'Ctrl+Z';
+const REDO_SHORTCUT = isMacPlatform ? '⌘⇧Z' : 'Ctrl+Shift+Z';
 
 export function HeaderDashboard({
   et,
@@ -45,6 +57,13 @@ export function HeaderDashboard({
   friendLoadedName,
   needsBackupReminder,
   focusedJob,
+  canUndo,
+  canRedo,
+  undoCount,
+  nextUndoLabel,
+  nextRedoLabel,
+  onUndo,
+  onRedo,
   onToggleSound,
   onChangeCopyChannel,
   onOpenFolklore,
@@ -54,6 +73,12 @@ export function HeaderDashboard({
   onSelectJobCard,
 }: HeaderDashboardProps) {
   const minuteProgressPct = ((et.minute + et.second / 60) / 60) * 100;
+  const undoTooltip = canUndo && nextUndoLabel
+    ? `復原：${nextUndoLabel}（${UNDO_SHORTCUT}）`
+    : `復原（目前無可復原的操作，${UNDO_SHORTCUT}）`;
+  const redoTooltip = canRedo && nextRedoLabel
+    ? `重做：${nextRedoLabel}（${REDO_SHORTCUT}）`
+    : `重做（目前無可重做的操作，${REDO_SHORTCUT}）`;
 
   return (
     <header
@@ -114,6 +139,65 @@ export function HeaderDashboard({
                   />
                 </div>
               </div>
+            </div>
+
+            {/* Undo / Redo History Controls */}
+            <div
+              role="group"
+              aria-label="復原與重做"
+              className="inline-flex overflow-hidden rounded-lg border"
+              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
+            >
+              <button
+                type="button"
+                className="ff-toolbar-btn"
+                aria-disabled={!canUndo}
+                aria-label={undoTooltip}
+                title={undoTooltip}
+                onClick={() => {
+                  if (canUndo) onUndo();
+                }}
+              >
+                <Undo2
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: canUndo ? 'var(--accent-gold)' : 'var(--text-muted)' }}
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">復原</span>
+                {undoCount > 0 && (
+                  <span
+                    className="tabular-nums rounded px-1 py-0.2 text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: 'var(--accent-gold-dim)',
+                      color: 'var(--accent-gold)',
+                    }}
+                    aria-hidden="true"
+                  >
+                    {undoCount}
+                  </span>
+                )}
+              </button>
+              <span
+                className="w-px self-stretch"
+                style={{ backgroundColor: 'var(--border-subtle)' }}
+                aria-hidden="true"
+              />
+              <button
+                type="button"
+                className="ff-toolbar-btn px-2"
+                aria-disabled={!canRedo}
+                aria-label={redoTooltip}
+                title={redoTooltip}
+                onClick={() => {
+                  if (canRedo) onRedo();
+                }}
+              >
+                <Redo2
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: canRedo ? 'var(--text-primary)' : 'var(--text-muted)' }}
+                  aria-hidden="true"
+                />
+              </button>
             </div>
 
             {/* Copy Macro Channel Switcher */}

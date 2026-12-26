@@ -75,10 +75,10 @@ export function BackupModal({ open, state, onClose, onImport, onMarkBackedUp, on
         setError('JSON 格式不正確，缺少有效的 checkedIds 陣列。');
         return;
       }
-      onImport(valid);
       setPasteText('');
       setError(null);
       dialogRef.current?.close();
+      onImport(valid);
     } catch {
       setError('無法解析 JSON，請確認內容完整無誤。');
     }
@@ -193,7 +193,7 @@ export function BackupModal({ open, state, onClose, onImport, onMarkBackedUp, on
                   重置全部進度
                 </h2>
                 <p className="mt-0.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  清空所有已勾選素材、傳承錄擁有紀錄與鬧鐘設定（建議先下載備份）。
+                  清空所有已勾選素材、傳承錄擁有紀錄與鬧鐘設定（建議先下載備份；若誤按可立即點擊「復原」還原）。
                 </p>
               </div>
               {!confirmReset ? (
@@ -220,9 +220,9 @@ export function BackupModal({ open, state, onClose, onImport, onMarkBackedUp, on
                     className="btn-surface font-semibold"
                     style={{ backgroundColor: 'var(--accent-rose-dim)', borderColor: 'var(--accent-rose)', color: 'var(--accent-rose)' }}
                     onClick={() => {
-                      onReset();
                       setConfirmReset(false);
                       dialogRef.current?.close();
+                      onReset();
                     }}
                   >
                     確定清空
