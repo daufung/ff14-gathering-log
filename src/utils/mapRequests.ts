@@ -71,13 +71,69 @@ function fishPinSubtitle(
   return parts.join('・');
 }
 
-function buildFishCopyText(
+const FISH_TUG_LABELS: Record<number, string> = {
+  2: '! 輕竿',
+  0: '!! 中竿',
+  1: '!!! 魚王竿',
+};
+
+const FISH_HOOKSET_LABELS: Record<number, string> = {
+  1: '強力提鉤',
+  2: '精準提鉤',
+};
+
+export function buildFishBiteMacro(
+  fish: FishRecord,
+  src: FishSourceInfo | undefined
+): string | null {
+  if (fish.kind !== 'rod' || !fish.biteTime) return null;
+  const [rawMin, rawMax] = fish.biteTime;
+  if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax) || rawMin <= 0) return null;
+
+  const minSec = Math.min(60, Math.max(1, Math.round(rawMin)));
+  const maxSec = Math.max(minSec, Math.round(rawMax));
+  const detailParts: string[] = [];
+  if (src?.tug !== undefined && FISH_TUG_LABELS[src.tug]) {
+    detailParts.push(FISH_TUG_LABELS[src.tug]);
+  }
+  if (src?.hookset && FISH_HOOKSET_LABELS[src.hookset]) {
+    detailParts.push(FISH_HOOKSET_LABELS[src.hookset]);
+  }
+  detailParts.push(`上釣 ${formatBiteTime([minSec, maxSec])}`);
+
+  const lines = [
+    '/merror off',
+    '/micon 拋竿',
+    `/e 目標：${fish.nameTw}（${detailParts.join('・')}）`,
+    `/ac 拋竿 <wait.${minSec}>`,
+  ];
+
+  if (maxSec > minSec) {
+    const spanSec = Math.min(60, maxSec - minSec);
+    lines.push(`/e 【${fish.nameTw}】${minSec}s 進入上釣區間！ <se.1> <wait.${spanSec}>`);
+    lines.push(`/e 【${fish.nameTw}】${maxSec}s 超出常態區間 <se.4>`);
+  } else {
+    lines.push(`/e 【${fish.nameTw}】${minSec}s 上釣時間到！ <se.1>`);
+  }
+
+  return lines.join('\n');
+}
+
+export function buildFishCopyPayload(
   fish: FishRecord,
   spot: FishingSpotRecord,
   src: FishSourceInfo | undefined,
   dataset: FishingDataset,
-  channel: CopyChannel
-): string {
+  channel: CopyChannel = '/e'
+): { text: string; label: string; isBiteMacro: boolean } {
+  const macro = buildFishBiteMacro(fish, src);
+  if (macro) {
+    return {
+      text: macro,
+      label: `${fish.nameTw} 起釣時間巨集`,
+      isBiteMacro: true,
+    };
+  }
   const spotLabel = formatSpotShort(spot);
   const tp = spot.aetheryteTw ? ` 傳送:${spot.aetheryteTw}` : '';
   const bait = src?.baitId ? ` 魚餌:${dataset.baits[src.baitId]?.nameTw ?? ''}` : '';
@@ -85,7 +141,11 @@ function buildFishCopyText(
     src?.spawn !== undefined && src.durationHours
       ? ` ${formatEtWindows([src.spawn], src.durationHours * 60)}`
       : '';
-  return `${channel} ${fish.nameTw} ${spotLabel} (${spot.x}, ${spot.y})${tp}${bait}${win}`;
+  return {
+    text: `${channel} ${fish.nameTw} ${spotLabel} (${spot.x}, ${spot.y})${tp}${bait}${win}`,
+    label: `${fish.nameTw} 座標 (${channel})`,
+    isBiteMacro: false,
+  };
 }
 
 export function buildItemMapRequest(
@@ -148,6 +208,7 @@ export function buildFishMapRequest(
     const sp = spotById.get(src.spotId);
     if (!sp || sp.mapId <= 0) continue;
     if (!byMap.has(sp.mapId)) byMap.set(sp.mapId, { nameTw: sp.zoneNameTw, pins: [] });
+    const copy = buildFishCopyPayload(fish, sp, src, dataset, channel);
     byMap.get(sp.mapId)!.pins.push({
       id: `fish:${fish.id}:${sp.id}`,
       itemId: fish.id,
@@ -157,8 +218,8 @@ export function buildFishMapRequest(
       x: sp.x,
       y: sp.y,
       isTimed: src.spawn !== undefined && Boolean(src.durationHours),
-      copyText: buildFishCopyText(fish, sp, src, dataset, channel),
-      copyLabel: `${fish.nameTw} 座標 (${channel})`,
+      copyText: copy.text,
+      copyLabel: copy.label,
       highlight: sp.id === preferredSpot.id,
     });
   }
@@ -172,6 +233,7 @@ export function buildFishMapRequest(
     const sp = sid === preferredSpot.id ? preferredSpot : spotById.get(sid);
     if (!sp || sp.mapId <= 0) continue;
     if (!byMap.has(sp.mapId)) byMap.set(sp.mapId, { nameTw: sp.zoneNameTw, pins: [] });
+    const copy = buildFishCopyPayload(fish, sp, fallbackSrc, dataset, channel);
     byMap.get(sp.mapId)!.pins.push({
       id: `fish:${fish.id}:${sp.id}`,
       itemId: fish.id,
@@ -184,8 +246,8 @@ export function buildFishMapRequest(
         fallbackSrc?.spawn !== undefined && Boolean(fallbackSrc.durationHours)
           ? true
           : fish.isTimed,
-      copyText: buildFishCopyText(fish, sp, fallbackSrc, dataset, channel),
-      copyLabel: `${fish.nameTw} 座標 (${channel})`,
+      copyText: copy.text,
+      copyLabel: copy.label,
       highlight: sp.id === preferredSpot.id,
     });
   }
@@ -218,6 +280,7 @@ export function buildSpotMapRequest(
 ): MapModalRequest {
   const pins: MapPinEntry[] = fishes.map((fish) => {
     const src = fish.sources.find((s) => s.spotId === spot.id) ?? fish.sources[0];
+    const copy = buildFishCopyPayload(fish, spot, src, dataset, channel);
     return {
       id: `spot:${spot.id}:${fish.id}`,
       itemId: fish.id,
@@ -227,8 +290,8 @@ export function buildSpotMapRequest(
       x: spot.x,
       y: spot.y,
       isTimed: src?.spawn !== undefined && Boolean(src?.durationHours),
-      copyText: buildFishCopyText(fish, spot, src, dataset, channel),
-      copyLabel: `${fish.nameTw} 座標 (${channel})`,
+      copyText: copy.text,
+      copyLabel: copy.label,
       highlight: true,
     };
   });
@@ -281,6 +344,7 @@ export function buildZoneMapRequest(
     if (spot.mapId !== mapId) continue;
     for (const fish of fishes) {
       const src = fish.sources.find((s) => s.spotId === spot.id) ?? fish.sources[0];
+      const copy = buildFishCopyPayload(fish, spot, src, fishingDataset, channel);
       pins.push({
         id: `zone-f:${spot.id}:${fish.id}`,
         itemId: fish.id,
@@ -290,8 +354,8 @@ export function buildZoneMapRequest(
         x: spot.x,
         y: spot.y,
         isTimed: src?.spawn !== undefined && Boolean(src?.durationHours),
-        copyText: buildFishCopyText(fish, spot, src, fishingDataset, channel),
-        copyLabel: `${fish.nameTw} 座標 (${channel})`,
+        copyText: copy.text,
+        copyLabel: copy.label,
       });
     }
   }

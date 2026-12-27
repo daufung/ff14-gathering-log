@@ -600,7 +600,7 @@ export function GameMapModal({
                               type="button"
                               className="btn-surface shrink-0 px-1.5 py-1"
                               onClick={() => onCopyText(entry.copyText, entry.copyLabel)}
-                              title="複製座標巨集"
+                              title={`複製 ${entry.copyLabel}`}
                             >
                               <Copy className="h-3 w-3" />
                             </button>

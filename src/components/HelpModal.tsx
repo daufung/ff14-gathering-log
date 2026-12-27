@@ -74,8 +74,8 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
           />
           <TipCard
             icon={<Copy className="h-4 w-4" style={{ color: 'var(--accent-gold)' }} />}
-            title="2. /e /p /fc 巨集頻道切換"
-            body="頂部工具列可切換複製座標時的對話頻道：/e（默認，僅自己可見）、/p（小隊頻道）、/fc（部隊頻道）。組隊掘限時點、追魚王或出海垂釣時一鍵貼座標超方便！資源名旁邊亦附有一鍵複製名稱按鈕。"
+            title="2. 座標巨集與起釣時間巨集一鍵複製"
+            body="頂部工具列可切換採掘／園藝複製座標時的對話頻道（/e、/p、/fc）；釣竿魚則會直接複製 /ac 拋竿 起釣時間巨集（自動帶入進入與超出上釣區間的秒數與提示音），貼入遊戲巨集即可使用！資源名旁邊亦附有一鍵複製名稱按鈕。"
           />
           <TipCard
             icon={<Users className="h-4 w-4" style={{ color: 'var(--accent-sky)' }} />}

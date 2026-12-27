@@ -12,7 +12,7 @@ import type {
   MapModalRequest,
 } from '../types';
 import { formatBiteTime, formatDuration, formatEtWindows, formatLocalClock, getNodeWindowState } from '../utils/eorzeaTime';
-import { buildFishMapRequest, buildItemMapRequest } from '../utils/mapRequests';
+import { buildFishCopyPayload, buildFishMapRequest, buildItemMapRequest } from '../utils/mapRequests';
 import { ItemIcon } from './ItemRow';
 import { FishIcon, formatSpotDisplay } from './FishRow';
 
@@ -605,7 +605,7 @@ function FishRadarCard({
   const tugMeta = src.tug !== undefined ? TUG_LABELS[src.tug] : undefined;
   const weathers = (src.weathers ?? []).map((id) => dataset.weathers[id]).filter(Boolean);
   const windowStr = src.spawn !== undefined && src.durationHours ? formatEtWindows([src.spawn], src.durationHours * 60) : '';
-  const coordText = `${copyChannel} ${fish.nameTw} ${spotLabel} (${spot.x}, ${spot.y})${spot.aetheryteTw ? ` 傳送:${spot.aetheryteTw}` : ''}${baitMeta ? ` 魚餌:${baitMeta.nameTw}` : ''} ${windowStr}`;
+  const copyPayload = buildFishCopyPayload(fish, spot, src, dataset, copyChannel);
 
   return (
     <div
@@ -784,8 +784,9 @@ function FishRadarCard({
               <button
                 type="button"
                 className="btn-surface px-2 py-1"
-                onClick={() => onCopyText(coordText, `${fish.nameTw} 座標 (${copyChannel})`)}
-                title="複製座標與魚餌"
+                onClick={() => onCopyText(copyPayload.text, copyPayload.label)}
+                title={copyPayload.isBiteMacro ? '複製起釣時間巨集' : '複製座標'}
+                aria-label={`複製 ${copyPayload.label}`}
               >
                 <Copy className="h-3.5 w-3.5" />
               </button>
