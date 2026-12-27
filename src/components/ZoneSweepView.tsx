@@ -123,7 +123,6 @@ export function ZoneSweepView({
 }: ZoneSweepViewProps) {
   const [sortMode, setSortMode] = useState<'expansion' | 'unchecked' | 'time'>('unchecked');
   const [includeFishInAll, setIncludeFishInAll] = useState(true);
-  const [includeOcean, setIncludeOcean] = useState(true);
   const [sortLocked, setSortLocked] = useState(false);
   const [lockedMapOrder, setLockedMapOrder] = useState<number[]>([]);
   const [lockedItemOrder, setLockedItemOrder] = useState<Record<number, number[]>>({});
@@ -194,14 +193,12 @@ export function ZoneSweepView({
 
     if (shouldIncludeFish) {
       for (const fish of filteredFishes) {
-        if (!includeOcean && fish.isOcean) continue;
         const seenSpotIds = new Set<number>();
         for (const sid of fish.spotIds) {
           if (seenSpotIds.has(sid)) continue;
           seenSpotIds.add(sid);
           const sp = spotById.get(sid);
           if (!sp) continue;
-          if (!includeOcean && sp.kind === 'ocean') continue;
           const reg = getRegionForSpot(sp);
           const entry = ensureZone(sp.mapId, 0, sp.zoneNameTw, sp.expansion, reg.regionName);
           if (!entry.spotFishMap.has(sp.id)) {
@@ -394,7 +391,6 @@ export function ZoneSweepView({
     filteredFishes,
     jobFilter,
     shouldIncludeFish,
-    includeOcean,
     fishingDataset,
     spotById,
     checkedSet,
@@ -474,29 +470,6 @@ export function ZoneSweepView({
                 }}
               />
               <span>三職同圖合併（含釣魚）</span>
-            </label>
-          )}
-          {shouldIncludeFish && (
-            <label
-              className="ff-check-label ff-check-label-text rounded-md border px-2 py-0.5 text-xs font-medium"
-              style={{
-                minBlockSize: '30px',
-                borderColor: includeOcean ? 'rgba(96, 165, 250, 0.45)' : 'var(--border-subtle)',
-                backgroundColor: includeOcean ? 'var(--accent-blue-dim)' : 'var(--bg-surface)',
-                color: includeOcean ? 'var(--accent-blue)' : 'var(--text-muted)',
-              }}
-            >
-              <input
-                type="checkbox"
-                className="ff-checkbox ff-checkbox--sky"
-                style={{ inlineSize: '0.95rem', height: '0.95rem' }}
-                checked={includeOcean}
-                onChange={(e) => {
-                  unlockSort();
-                  setIncludeOcean(e.target.checked);
-                }}
-              />
-              <span>含出海垂釣</span>
             </label>
           )}
         </div>
