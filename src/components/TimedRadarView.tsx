@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Anchor, Bell, BellOff, BookOpen, Clock, Cloud, Copy, Map as MapIcon, MapPin, Radio, Sparkles, Target } from 'lucide-react';
+import { Anchor, Bell, BellOff, BookOpen, Clock, Cloud, Copy, Map as MapIcon, MapPin, Radio, Sparkles, Target, Timer } from 'lucide-react';
 import type {
   CopyChannel,
   FishingDataset,
@@ -11,7 +11,7 @@ import type {
   GatheringNodeInfo,
   MapModalRequest,
 } from '../types';
-import { formatDuration, formatEtWindows, formatLocalClock, getNodeWindowState } from '../utils/eorzeaTime';
+import { formatBiteTime, formatDuration, formatEtWindows, formatLocalClock, getNodeWindowState } from '../utils/eorzeaTime';
 import { buildFishMapRequest, buildItemMapRequest } from '../utils/mapRequests';
 import { ItemIcon } from './ItemRow';
 import { FishIcon, formatSpotDisplay } from './FishRow';
@@ -673,6 +673,15 @@ function FishRadarCard({
                 {tugMeta && (
                   <span className="ff-badge" style={{ backgroundColor: tugMeta.bg, color: tugMeta.color }}>
                     {tugMeta.text}
+                  </span>
+                )}
+                {fish.kind === 'rod' && fish.biteTime && (
+                  <span
+                    className="ff-badge tabular-nums"
+                    style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--accent-sky)' }}
+                    title={`社群統計常態上釣時間（2%–98%${fish.biteMedian ? `・中位數約 ${fish.biteMedian}s` : ''}；使用撒餌約縮短一半）`}
+                  >
+                    <Timer className="h-3 w-3" /> {formatBiteTime(fish.biteTime)}
                   </span>
                 )}
                 {baitMeta && (

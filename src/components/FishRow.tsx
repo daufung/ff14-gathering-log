@@ -15,7 +15,7 @@ import {
   Waves,
 } from 'lucide-react';
 import type { CopyChannel, FishingDataset, FishingSpotRecord, FishRecord, FishSourceInfo, MapModalRequest } from '../types';
-import { formatDuration, formatEtWindows, getNodeWindowState } from '../utils/eorzeaTime';
+import { formatBiteTime, formatDuration, formatEtWindows, getNodeWindowState } from '../utils/eorzeaTime';
 import { buildFishMapRequest } from '../utils/mapRequests';
 
 interface FishRowProps {
@@ -280,7 +280,7 @@ export function FishRow({
           </div>
 
           {/* Actionable Fishing Conditions */}
-          {primarySrc && (
+          {(primarySrc || (fish.kind === 'rod' && fish.biteTime)) && (
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
               {fish.kind === 'rod' && baitMeta && (
                 <span>
@@ -291,16 +291,24 @@ export function FishRow({
                   )}
                 </span>
               )}
-              {fish.kind === 'rod' && primarySrc.hookset && HOOKSET_LABELS[primarySrc.hookset] && (
+              {fish.kind === 'rod' && primarySrc?.hookset && HOOKSET_LABELS[primarySrc.hookset] && (
                 <span>{HOOKSET_LABELS[primarySrc.hookset]}</span>
               )}
-              {fish.kind === 'spear' && primarySrc.shadowSize !== undefined && (
+              {fish.kind === 'rod' && fish.biteTime && (
+                <span
+                  className="tabular-nums"
+                  title={`社群統計常態上釣時間（2%–98%${fish.biteMedian ? `・中位數約 ${fish.biteMedian}s` : ''}；使用撒餌約縮短一半）`}
+                >
+                  上釣：<strong style={{ color: 'var(--accent-sky)' }}>{formatBiteTime(fish.biteTime)}</strong>
+                </span>
+              )}
+              {fish.kind === 'spear' && primarySrc?.shadowSize !== undefined && (
                 <span>魚影：<strong style={{ color: 'var(--text-primary)' }}>{SHADOW_LABELS[primarySrc.shadowSize] ?? '?'}</strong></span>
               )}
-              {fish.kind === 'spear' && primarySrc.speed !== undefined && (
+              {fish.kind === 'spear' && primarySrc?.speed !== undefined && (
                 <span>速度：<strong style={{ color: 'var(--text-primary)' }}>{SPEED_LABELS[primarySrc.speed] ?? '?'}</strong></span>
               )}
-              {primarySrc.weathers && primarySrc.weathers.length > 0 && (
+              {primarySrc?.weathers && primarySrc.weathers.length > 0 && (
                 <span style={{ color: 'var(--accent-amber)' }}>
                   天氣：
                   {primarySrc.weathersFrom && primarySrc.weathersFrom.length > 0
@@ -309,7 +317,7 @@ export function FishRow({
                   {primarySrc.weathers.map((w) => dataset.weathers[w] ?? `#${w}`).join('/')}
                 </span>
               )}
-              {primarySrc.predators && primarySrc.predators.length > 0 && (
+              {primarySrc?.predators && primarySrc.predators.length > 0 && (
                 <span style={{ color: 'var(--accent-rose)' }}>
                   魚識：
                   {primarySrc.predators
@@ -317,7 +325,7 @@ export function FishRow({
                     .join('、')}
                 </span>
               )}
-              {primarySrc.minGathering && primarySrc.minGathering > 0 && (
+              {primarySrc?.minGathering && primarySrc.minGathering > 0 && (
                 <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
                   獲得力≥{primarySrc.minGathering}
                 </span>

@@ -134,6 +134,8 @@ export interface FishRecord {
   folkloreBookId: number | null;
   folkloreBookNameTw: string | null;
   tier: 1 | 2 | 3 | 4;
+  biteTime?: [number, number]; // [minSec, maxSec] (2%–98% community bite window)
+  biteMedian?: number; // median bite time in seconds
   spotIds: number[];
   sources: FishSourceInfo[];
 }

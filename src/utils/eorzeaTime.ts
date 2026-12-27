@@ -154,3 +154,10 @@ export function formatEtWindows(spawns: number[], durationEtMinutes: number): st
   });
   return `ET ${parts.join(' / ')}`;
 }
+
+export function formatBiteTime(biteTime?: [number, number]): string {
+  if (!biteTime) return '';
+  const [minSec, maxSec] = biteTime;
+  if (!Number.isFinite(minSec) || !Number.isFinite(maxSec) || minSec <= 0) return '';
+  return minSec === maxSec ? `${minSec}s` : `${minSec}–${maxSec}s`;
+}

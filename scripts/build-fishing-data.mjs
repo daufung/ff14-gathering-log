@@ -7,6 +7,7 @@ const OUT_FILE = path.resolve(__dirname, '../src/data/fishing-data.json');
 
 const TC_BASE = 'https://raw.githubusercontent.com/ffxiv-teamcraft/ffxiv-teamcraft/staging/libs/data/src/lib/json';
 const DM_BASE = 'https://raw.githubusercontent.com/thewakingsands/ffxiv-datamining-tc/main';
+const BITE_TIMERS_URL = 'https://raw.githubusercontent.com/InitialDet/AutoHook/main/AutoHook/Data/FishData/bitetimers.json';
 const ICON_ORIGIN = 'https://v2.xivapi.com';
 
 async function fetchJson(url) {
@@ -127,6 +128,7 @@ async function main() {
     territoryCsv,
     aetheryteCsv,
     weatherCsv,
+    biteTimersJson,
   ] = await Promise.all([
     fetchJson(`${TC_BASE}/fishing-log.json`),
     fetchJson(`${TC_BASE}/spear-fishing-log.json`),
@@ -149,7 +151,28 @@ async function main() {
     fetchText(`${DM_BASE}/TerritoryType.csv`),
     fetchText(`${DM_BASE}/Aetheryte.csv`),
     fetchText(`${DM_BASE}/Weather.csv`),
+    fetchJson(BITE_TIMERS_URL).catch((err) => {
+      console.warn(`Warning: Failed to fetch bite timers (${err.message}); skipping biteTime.`);
+      return [];
+    }),
   ]);
+
+  // Index community bite timers (2%–98% percentile window + median, in seconds)
+  const biteTimerByItemId = new Map();
+  if (Array.isArray(biteTimersJson)) {
+    for (const row of biteTimersJson) {
+      const id = Number(row?.itemId);
+      const lo = Math.round(Number(row?.q1));
+      const hi = Math.round(Number(row?.q3));
+      const med = Math.round(Number(row?.median));
+      if (id > 0 && Number.isFinite(lo) && Number.isFinite(hi) && lo > 0 && hi >= lo) {
+        biteTimerByItemId.set(id, {
+          biteTime: [lo, hi],
+          biteMedian: Number.isFinite(med) && med > 0 ? med : undefined,
+        });
+      }
+    }
+  }
 
   // Patch cutoff (<= 7.35)
   const patch73Ids = Object.values(patchNames)
@@ -511,6 +534,8 @@ async function main() {
     const level = rodLevelByItem.get(itemId) || firstSpot?.level || 1;
     const expansion = getExpansionFromPatch(patchVersion) || getExpansionFromLevel(level);
 
+    const bt = biteTimerByItemId.get(itemId);
+
     fishes.push({
       id: itemId,
       nameTw: nameTw || itemsJson[itemId]?.en || `#${itemId}`,
@@ -530,6 +555,7 @@ async function main() {
       folkloreBookId,
       folkloreBookNameTw,
       tier,
+      ...(bt ? { biteTime: bt.biteTime, ...(bt.biteMedian ? { biteMedian: bt.biteMedian } : {}) } : {}),
       spotIds,
       sources,
     });

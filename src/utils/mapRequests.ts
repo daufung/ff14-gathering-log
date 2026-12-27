@@ -10,7 +10,7 @@ import type {
   MapModalRequest,
   MapPinEntry,
 } from '../types';
-import { formatEtWindows } from './eorzeaTime';
+import { formatBiteTime, formatEtWindows } from './eorzeaTime';
 
 const NODE_TYPE_LABELS: Record<number, string> = {
   0: '採掘',
@@ -51,6 +51,7 @@ function formatSpotShort(spot: FishingSpotRecord): string {
 }
 
 function fishPinSubtitle(
+  fish: FishRecord,
   spot: FishingSpotRecord,
   src: FishSourceInfo | undefined,
   dataset: FishingDataset
@@ -60,6 +61,9 @@ function fishPinSubtitle(
   if (src?.baitId) {
     const bait = dataset.baits[src.baitId];
     if (bait) parts.push(bait.isFish ? `以小釣大:${bait.nameTw}` : `餌:${bait.nameTw}`);
+  }
+  if (fish.kind === 'rod' && fish.biteTime) {
+    parts.push(`上釣:${formatBiteTime(fish.biteTime)}`);
   }
   if (src?.spawn !== undefined && src.durationHours) {
     parts.push(formatEtWindows([src.spawn], src.durationHours * 60));
@@ -149,7 +153,7 @@ export function buildFishMapRequest(
       itemId: fish.id,
       kind: 'FSH',
       title: fish.nameTw,
-      subtitle: fishPinSubtitle(sp, src, dataset),
+      subtitle: fishPinSubtitle(fish, sp, src, dataset),
       x: sp.x,
       y: sp.y,
       isTimed: src.spawn !== undefined && Boolean(src.durationHours),
@@ -173,7 +177,7 @@ export function buildFishMapRequest(
       itemId: fish.id,
       kind: 'FSH',
       title: fish.nameTw,
-      subtitle: fishPinSubtitle(sp, fallbackSrc, dataset),
+      subtitle: fishPinSubtitle(fish, sp, fallbackSrc, dataset),
       x: sp.x,
       y: sp.y,
       isTimed:
@@ -219,7 +223,7 @@ export function buildSpotMapRequest(
       itemId: fish.id,
       kind: 'FSH',
       title: fish.nameTw,
-      subtitle: fishPinSubtitle(spot, src, dataset),
+      subtitle: fishPinSubtitle(fish, spot, src, dataset),
       x: spot.x,
       y: spot.y,
       isTimed: src?.spawn !== undefined && Boolean(src?.durationHours),
@@ -282,7 +286,7 @@ export function buildZoneMapRequest(
         itemId: fish.id,
         kind: 'FSH',
         title: fish.nameTw,
-        subtitle: fishPinSubtitle(spot, src, fishingDataset),
+        subtitle: fishPinSubtitle(fish, spot, src, fishingDataset),
         x: spot.x,
         y: spot.y,
         isTimed: src?.spawn !== undefined && Boolean(src?.durationHours),
