@@ -1083,19 +1083,29 @@ export function FishFastPathSubView({
                 {sortLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
                 <span>{sortLocked ? '已鎖定排序' : '鎖定排序'}</span>
               </button>
-              {viewMode === 'byMap' && (
-                <button
-                  type="button"
-                  className="btn-surface text-xs"
-                  onClick={() =>
-                    setExpandedMaps(
-                      expandedMaps.size === mapSweepList.length ? new Set() : new Set(mapSweepList.map((m) => m.mapId))
-                    )
-                  }
-                >
-                  {expandedMaps.size === mapSweepList.length ? '全部收合' : '全部展開'}
-                </button>
-              )}
+              {viewMode === 'byMap' && (() => {
+                const allMapsExpanded = mapSweepList.length > 0 && mapSweepList.every((m) => expandedMaps.has(m.mapId));
+                return (
+                  <button
+                    type="button"
+                    className="btn-surface text-xs"
+                    disabled={mapSweepList.length === 0}
+                    onClick={() =>
+                      setExpandedMaps((prev) => {
+                        const next = new Set(prev);
+                        if (allMapsExpanded) {
+                          for (const m of mapSweepList) next.delete(m.mapId);
+                        } else {
+                          for (const m of mapSweepList) next.add(m.mapId);
+                        }
+                        return next;
+                      })
+                    }
+                  >
+                    {allMapsExpanded ? '全部收合' : '全部展開'}
+                  </button>
+                );
+              })()}
             </div>
           )}
         </div>

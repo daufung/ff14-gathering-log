@@ -132,9 +132,11 @@ export function FishRow({
     ? [...fish.sources].sort((a, b) => (a.spotId === preferredSpotId ? -1 : b.spotId === preferredSpotId ? 1 : 0))
     : fish.sources;
 
-  const primarySrc = orderedSources[0];
-  const primarySpot = primarySrc ? spotById.get(primarySrc.spotId) : spotById.get(fish.spotIds[0]);
-  const extraSources = orderedSources.slice(1);
+  const preferredSrc = preferredSpotId ? orderedSources.find((s) => s.spotId === preferredSpotId) : undefined;
+  const preferredSpot = preferredSpotId ? spotById.get(preferredSpotId) : undefined;
+  const primarySrc = preferredSrc ?? orderedSources[0];
+  const primarySpot = preferredSpot ?? (primarySrc ? spotById.get(primarySrc.spotId) : spotById.get(fish.spotIds[0]));
+  const extraSources = preferredSpot && !preferredSrc ? orderedSources : orderedSources.slice(1);
   const hasBook = fish.folkloreBookId !== null && ownedFolkloreIds.has(fish.folkloreBookId);
 
   const windowState =

@@ -141,14 +141,16 @@ export function formatLocalClock(date: Date): string {
 
 export function formatEtWindows(spawns: number[], durationEtMinutes: number): string {
   if (!spawns || spawns.length === 0) return '';
-  const durationHours = Math.max(durationEtMinutes || 120, 60) / 60;
+  const durationMin = Math.max(Math.round(durationEtMinutes || 120), 1);
+  const formatEtClock = (totalMinutes: number): string => {
+    const norm = ((totalMinutes % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+    const hh = Math.floor(norm / 60);
+    const mm = norm % 60;
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  };
   const parts = spawns.map((h) => {
-    const endH = (h + durationHours) % 24;
-    const startStr = `${String(h).padStart(2, '0')}:00`;
-    const endWhole = Math.floor(endH);
-    const endMin = Math.round((endH - endWhole) * 60);
-    const endStr = `${String(endWhole).padStart(2, '0')}:${String(endMin).padStart(2, '0')}`;
-    return `${startStr}–${endStr}`;
+    const startMin = Math.round(h * 60);
+    return `${formatEtClock(startMin)}–${formatEtClock(startMin + durationMin)}`;
   });
   return `ET ${parts.join(' / ')}`;
 }

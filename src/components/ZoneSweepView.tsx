@@ -41,10 +41,24 @@ interface ItemTimeInfo {
   seconds: number;
 }
 
-function getItemTimeInfo(item: GatheringItemRecord, mapId: number, ts: number): ItemTimeInfo | null {
+function nodeMatchesJobFilter(
+  node: GatheringItemRecord['nodes'][number],
+  jobFilter: 'ALL' | GatheringJob
+): boolean {
+  if (jobFilter === 'MIN') return node.type === 0 || node.type === 1;
+  if (jobFilter === 'BTN') return node.type === 2 || node.type === 3;
+  return true;
+}
+
+function getItemTimeInfo(
+  item: GatheringItemRecord,
+  mapId: number,
+  ts: number,
+  jobFilter: 'ALL' | GatheringJob
+): ItemTimeInfo | null {
   let best: ItemTimeInfo | null = null;
   for (const n of item.nodes) {
-    if (n.mapId !== mapId || n.spawns.length === 0) continue;
+    if (n.mapId !== mapId || n.spawns.length === 0 || !nodeMatchesJobFilter(n, jobFilter)) continue;
     const win = getNodeWindowState(n.spawns, n.duration, ts);
     const candidate: ItemTimeInfo = win.isActive
       ? { score: -100000 + (win.remainingRealSeconds ?? 0), isActive: true, seconds: win.remainingRealSeconds ?? 0 }
@@ -169,6 +183,7 @@ export function ZoneSweepView({
     for (const it of items) {
       const seenMapsForItem = new Set<number>();
       for (const n of it.nodes) {
+        if (!nodeMatchesJobFilter(n, jobFilter)) continue;
         if (seenMapsForItem.has(n.mapId)) continue;
         seenMapsForItem.add(n.mapId);
         const entry = ensureZone(n.mapId, n.zoneId, n.zoneNameTw, n.mapExpansion || it.expansion);
@@ -206,7 +221,7 @@ export function ZoneSweepView({
 
       const rawItems = [...data.itemMap.values()];
       const timeByItemId = useTimeSort
-        ? new Map<number, ItemTimeInfo | null>(rawItems.map((it) => [it.id, getItemTimeInfo(it, mapId, evalTime)]))
+        ? new Map<number, ItemTimeInfo | null>(rawItems.map((it) => [it.id, getItemTimeInfo(it, mapId, evalTime, jobFilter)]))
         : null;
 
       let bestUncheckedTime: ItemTimeInfo | null = null;
@@ -377,6 +392,7 @@ export function ZoneSweepView({
   }, [
     items,
     filteredFishes,
+    jobFilter,
     shouldIncludeFish,
     includeOcean,
     fishingDataset,
@@ -534,17 +550,29 @@ export function ZoneSweepView({
             {sortLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
             <span>{sortLocked ? '已鎖定排序' : '鎖定排序'}</span>
           </button>
-          <button
-            type="button"
-            className="btn-surface text-xs"
-            onClick={() =>
-              setCollapsedZones(
-                collapsedZones.size === zones.length ? new Set() : new Set(zones.map((z) => z.mapId))
-              )
-            }
-          >
-            {collapsedZones.size === zones.length ? '全部展開' : '全部收合'}
-          </button>
+          {(() => {
+            const allZonesCollapsed = zones.length > 0 && zones.every((z) => collapsedZones.has(z.mapId));
+            return (
+              <button
+                type="button"
+                className="btn-surface text-xs"
+                disabled={zones.length === 0}
+                onClick={() =>
+                  setCollapsedZones((prev) => {
+                    const next = new Set(prev);
+                    if (allZonesCollapsed) {
+                      for (const z of zones) next.delete(z.mapId);
+                    } else {
+                      for (const z of zones) next.add(z.mapId);
+                    }
+                    return next;
+                  })
+                }
+              >
+                {allZonesCollapsed ? '全部展開' : '全部收合'}
+              </button>
+            );
+          })()}
         </div>
       </div>
 
@@ -691,6 +719,7 @@ export function ZoneSweepView({
                             onCopyText={onCopyText}
                             onOpenMap={onOpenMap}
                             preferredZoneId={z.zoneId}
+                            preferredJob={jobFilter === 'MIN' || jobFilter === 'BTN' ? jobFilter : undefined}
                           />
                         ))}
                       </div>

@@ -28,6 +28,7 @@ interface ItemRowProps {
   onOpenMap?: (req: MapModalRequest) => void;
   copyChannel?: CopyChannel;
   preferredZoneId?: number;
+  preferredJob?: 'MIN' | 'BTN';
   deferred?: boolean;
 }
 
@@ -89,13 +90,26 @@ export function ItemRow({
   onOpenMap,
   copyChannel = '/e',
   preferredZoneId,
+  preferredJob,
   deferred = true,
 }: ItemRowProps) {
   const [expanded, setExpanded] = useState(false);
 
-  const orderedNodes = preferredZoneId
-    ? [...item.nodes].sort((a, b) => (a.zoneId === preferredZoneId ? -1 : b.zoneId === preferredZoneId ? 1 : 0))
-    : item.nodes;
+  const orderedNodes =
+    preferredZoneId || preferredJob
+      ? [...item.nodes].sort((a, b) => {
+          const priority = (n: GatheringNodeInfo) => {
+            const zoneMatch = preferredZoneId ? (n.zoneId === preferredZoneId ? 1 : 0) : 0;
+            const jobMatch = preferredJob
+              ? (preferredJob === 'MIN' ? n.type === 0 || n.type === 1 : n.type === 2 || n.type === 3)
+                ? 1
+                : 0
+              : 0;
+            return zoneMatch * 2 + jobMatch;
+          };
+          return priority(b) - priority(a);
+        })
+      : item.nodes;
 
   const primaryNode = orderedNodes[0];
   const extraNodes = orderedNodes.slice(1);

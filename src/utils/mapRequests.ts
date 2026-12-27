@@ -159,25 +159,30 @@ export function buildFishMapRequest(
     });
   }
 
-  // Fallback if fish has spotIds without source entries
-  if (byMap.size === 0 && preferredSpot.mapId > 0) {
-    byMap.set(preferredSpot.mapId, {
-      nameTw: preferredSpot.zoneNameTw,
-      pins: [
-        {
-          id: `fish:${fish.id}:${preferredSpot.id}`,
-          itemId: fish.id,
-          kind: 'FSH',
-          title: fish.nameTw,
-          subtitle: fishPinSubtitle(preferredSpot, undefined, dataset),
-          x: preferredSpot.x,
-          y: preferredSpot.y,
-          isTimed: fish.isTimed,
-          copyText: buildFishCopyText(fish, preferredSpot, undefined, dataset, channel),
-          copyLabel: `${fish.nameTw} 座標 (${channel})`,
-          highlight: true,
-        },
-      ],
+  // Include remaining spotIds (e.g. when sources was truncated) and guarantee preferredSpot has a pin
+  const fallbackSrc = fish.sources[0];
+  const extraSpotIds = [...fish.spotIds, preferredSpot.id];
+  for (const sid of extraSpotIds) {
+    if (seenSpot.has(sid)) continue;
+    seenSpot.add(sid);
+    const sp = sid === preferredSpot.id ? preferredSpot : spotById.get(sid);
+    if (!sp || sp.mapId <= 0) continue;
+    if (!byMap.has(sp.mapId)) byMap.set(sp.mapId, { nameTw: sp.zoneNameTw, pins: [] });
+    byMap.get(sp.mapId)!.pins.push({
+      id: `fish:${fish.id}:${sp.id}`,
+      itemId: fish.id,
+      kind: 'FSH',
+      title: fish.nameTw,
+      subtitle: fishPinSubtitle(sp, fallbackSrc, dataset),
+      x: sp.x,
+      y: sp.y,
+      isTimed:
+        fallbackSrc?.spawn !== undefined && Boolean(fallbackSrc.durationHours)
+          ? true
+          : fish.isTimed,
+      copyText: buildFishCopyText(fish, sp, fallbackSrc, dataset, channel),
+      copyLabel: `${fish.nameTw} 座標 (${channel})`,
+      highlight: sp.id === preferredSpot.id,
     });
   }
 
